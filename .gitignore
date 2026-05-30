@@ -1,0 +1,21 @@
+# Virtual environments
+.venv/
+venv/
+ENV/
+
+# Python cache and bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Scraper output files
+comments.json
+comments.md
+test_comments.json
+
+# Screenshots
+screenshots/
+
+# IDE files
+.vscode/
+.idea/

@@ -1,0 +1,15 @@
+[tool.poetry]
+name = "zoom-scraper"
+version = "0.1.0"
+description = "Scraper for Zoom meeting comments and nested replies"
+authors = ["Antigravity"]
+package-mode = false
+
+[tool.poetry.dependencies]
+python = "^3.12"
+playwright = "^1.49.0"
+beautifulsoup4 = "^4.14.3"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
