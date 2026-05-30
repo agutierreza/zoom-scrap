@@ -12,6 +12,8 @@ __pycache__/
 comments.json
 comments.md
 test_comments.json
+*_transcript.json
+*_transcript.md
 
 # Screenshots
 screenshots/

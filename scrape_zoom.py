@@ -187,6 +187,160 @@ def save_outputs(comments, base_name):
             
     print(f"Saved formatted markdown to: {md_path}")
 
+def extract_transcript(page):
+    """Scrape the audio transcript by switching to the transcript tab and scrolling the container."""
+    # Check if the transcript tab exists
+    transcript_tab_btn = page.locator('div[aria-controls="transcript-tab"]')
+    if transcript_tab_btn.count() == 0:
+        print("Audio Transcript tab not found. Skipping transcript extraction.")
+        return []
+        
+    print("Switching to Audio Transcript tab...")
+    transcript_tab_btn.first.click()
+    page.wait_for_timeout(2000)
+    
+    # Wait for the transcript container to render
+    container_selector = ".transcript-container"
+    try:
+        page.wait_for_selector(container_selector, state="attached", timeout=10000)
+    except Exception:
+        print("Warning: Transcript container not found or did not render in time.")
+        return []
+        
+    transcript_data = {}
+    last_scroll_top = -1
+    no_change_count = 0
+    
+    print("Extracting transcript via virtual scrolling...")
+    
+    while no_change_count < 10:
+        items = page.locator(".transcript-list-item").all()
+        new_items_found = 0
+        
+        for item in items:
+            try:
+                index_str = item.get_attribute("data-index")
+                if index_str is None:
+                    continue
+                index = int(index_str)
+                
+                if index not in transcript_data:
+                    # Extract speaker
+                    speaker = ""
+                    speaker_el = item.locator(".user-name-span")
+                    if speaker_el.count() > 0:
+                        speaker = speaker_el.first.get_attribute("title") or speaker_el.first.inner_text()
+                        
+                    # Extract timestamp
+                    timestamp = ""
+                    time_el = item.locator(".user-info-right .time")
+                    if time_el.count() > 0:
+                        timestamp = time_el.first.inner_text()
+                        
+                    # Extract avatar URL
+                    avatar_url = ""
+                    avatar_el = item.locator(".zm-avatar img")
+                    if avatar_el.count() > 0:
+                        avatar_url = avatar_el.first.get_attribute("src") or ""
+                        
+                    # Extract text content
+                    text_content = ""
+                    text_el = item.locator(".text")
+                    if text_el.count() > 0:
+                        text_content = text_el.first.inner_text()
+                        
+                    transcript_data[index] = {
+                        "index": index,
+                        "speaker": speaker.strip(),
+                        "time": timestamp.strip(),
+                        "avatar_url": avatar_url.strip(),
+                        "text": text_content.strip()
+                    }
+                    new_items_found += 1
+            except Exception:
+                # Elements can get detached/recycled during scroll
+                continue
+                
+        # Scroll the container down
+        scroll_top = page.locator(container_selector).first.evaluate("el => { el.scrollTop += 600; return el.scrollTop; }")
+        
+        if new_items_found > 0:
+            no_change_count = 0
+        else:
+            if scroll_top == last_scroll_top:
+                no_change_count += 1
+            else:
+                no_change_count = 0
+                
+        last_scroll_top = scroll_top
+        page.wait_for_timeout(300)  # Wait for virtual list to render new elements
+        
+    print(f"Scrolling finished. Collected {len(transcript_data)} raw segments.")
+    
+    # Sort by index and resolve grouped metadata
+    sorted_indices = sorted(transcript_data.keys())
+    resolved_transcript = []
+    
+    current_speaker = "Unknown"
+    current_time = ""
+    current_avatar = ""
+    
+    for idx in sorted_indices:
+        item = transcript_data[idx]
+        
+        if not item["speaker"]:
+            item["speaker"] = current_speaker
+        else:
+            current_speaker = item["speaker"]
+            
+        if not item["time"]:
+            item["time"] = current_time
+        else:
+            current_time = item["time"]
+            
+        if not item["avatar_url"]:
+            item["avatar_url"] = current_avatar
+        else:
+            current_avatar = item["avatar_url"]
+            
+        resolved_transcript.append(item)
+        
+    return resolved_transcript
+
+def save_transcript(transcript, base_name):
+    """Save structured transcript to JSON and Markdown files."""
+    json_path = f"{base_name}_transcript.json"
+    md_path = f"{base_name}_transcript.md"
+    
+    # Save JSON file
+    with open(json_path, "w", encoding="utf-8") as f:
+        json.dump(transcript, f, indent=2, ensure_ascii=False)
+    print(f"Saved structured transcript JSON to: {json_path}")
+    
+    # Save Markdown file
+    with open(md_path, "w", encoding="utf-8") as f:
+        f.write("# Zoom Recording Transcript\n\n")
+        f.write(f"**Total Transcript Segments:** {len(transcript)}\n\n")
+        f.write("---\n\n")
+        
+        current_speaker = None
+        for item in transcript:
+            speaker = item["speaker"]
+            timestamp = item["time"]
+            text = item["text"]
+            
+            # Start a new block if the speaker changes
+            if speaker != current_speaker:
+                if current_speaker is not None:
+                    f.write("\n")  # Add space between speaker blocks
+                time_str = f" ({timestamp})" if timestamp else ""
+                f.write(f"### {speaker}{time_str}\n")
+                current_speaker = speaker
+                
+            f.write(f"{text}\n\n")
+            
+    print(f"Saved formatted transcript markdown to: {md_path}")
+
 def main():
     args = parse_arguments()
     
@@ -248,12 +402,20 @@ def main():
         html_content = page.content()
         comments = extract_comments_from_html(html_content)
         
-        # Save output files
+        # Save output files for comments
         if comments:
             save_outputs(comments, args.output)
             print(f"Successfully scraped {len(comments)} top-level comments.")
         else:
             print("No comments found on the page.")
+            
+        # Extract and save transcript
+        transcript = extract_transcript(page)
+        if transcript:
+            save_transcript(transcript, args.output)
+            print(f"Successfully scraped {len(transcript)} transcript segments.")
+        else:
+            print("No transcript segments found on the page.")
             
         browser.close()
         print("Scrape process completed.")
